@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>المحلل المالي الذكي</title>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700;900&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src='https://unpkg.com/tesseract.js@v4.0.1/dist/tesseract.min.js'></script>
+    <style>
+        body { font-family: 'Cairo', sans-serif; background-color: #f8fafc; touch-action: manipulation; }
+        .animate-fade { animation: fadeIn 0.3s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        const App = () => {
+            const [view, setView] = useState('dashboard');
+            const [isScanning, setIsScanning] = useState(false);
+            const [notification, setNotification] = useState(null);
+            const [expenses, setExpenses] = useState(() => {
+                const saved = localStorage.getItem('smart_expense_ocr_v3');
+                return saved ? JSON.parse(saved) : [];
+            });
+
+            const [formData, setFormData] = useState({ title: '', amount: '', category: 'طعام', type: 'شخصي' });
+
+            const subCategories = [
+                { id: 'طعام', icon: 'utensils', color: 'bg-orange-100 text-orange-600' },
+                { id: 'تسوق', icon: 'shopping-bag', color: 'bg-blue-100 text-blue-600' },
+                { id: 'صحة', icon: 'heart-pulse', color: 'bg-red-100 text-red-600' },
+                { id: 'ترفيه', icon: 'clapperboard', color: 'bg-purple-100 text-purple-600' },
+                { id: 'أخرى', icon: 'more-horizontal', color: 'bg-slate-100 text-slate-600' }
+            ];
+
+            useEffect(() => {
+                localStorage.setItem('smart_expense_ocr_v3', JSON.stringify(expenses));
+                lucide.createIcons();
+            }, [expenses, view]);
+
+            const notify = (msg) => {
+                setNotification(msg);
+                setTimeout(() => setNotification(null), 3000);
+            };
+
+            // وظيفة مسح الفاتورة بالكاميرا
+            const handleCameraScan = async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                setIsScanning(true);
+                notify("جاري قراءة الفاتورة... انتظر قليلاً ⏳");
+
+                try {
+                    const result = await Tesseract.recognize(file, 'eng', { 
+                        logger: m => console.log(m) 
+                    });
+                    
+                    // البحث عن مبالغ مالية (أرقام عشرية) في النص المستخرج
+                    const numbers = result.data.text.match(/\d+(\.\d{1,2})?/g);
+                    if (numbers) {
+                        const maxNum = Math.max(...numbers.map(Number));
+                        setFormData(prev => ({ ...prev, amount: maxNum.toString(), title: 'فاتورة ممسوحة' }));
+                        notify("تم استخراج المبلغ بنجاح! ✅");
+                        setView('add');
+                    } else {
+                        notify("لم أستطع قراءة الأرقام بوضوح، جرب مرة أخرى ❌");
+                    }
+                } catch (err) {
+                    notify("خطأ في معالجة الصورة ❌");
+                } finally {
+                    setIsScanning(false);
+                }
+            };
+
+            const handleSave = () => {
+                if (!formData.title || !formData.amount) return alert("أكمل البيانات");
+                const newEntry = { ...formData, id: Date.now(), amount: parseFloat(formData.amount), date: new Date().toLocaleDateString('ar-SA') };
+                setExpenses([newEntry, ...expenses]);
+                notify("تم الحفظ بنجاح ✅");
+                setView('dashboard');
+                setFormData({ title: '', amount: '', category: 'طعام', type: 'شخصي' });
+            };
+
+            const totalP = expenses.filter(e => e.type === 'شخصي').reduce((s, e) => s + e.amount, 0);
+            const totalF = expenses.filter(e => e.type === 'عائلي').reduce((s, e) => s + e.amount, 0);
+
+            return (
+                <div className="max-w-md mx-auto min-h-screen pb-28 relative">
+                    {notification && (
+                        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-[100] bg-slate-900 text-white px-6 py-3 rounded-full shadow-2xl text-[10px] font-bold animate-bounce flex items-center gap-2">
+                             {notification}
+                        </div>
+                    )}
+
+                    <nav className="bg-white p-4 shadow-sm flex justify-between items-center sticky top-0 z-50 border-b">
+                        <div className="flex items-center gap-2 text-indigo-700">
+                            <i data-lucide="shield-check" size="20"></i>
+                            <span className="font-black text-sm">المحلل الذكي</span>
+                        </div>
+                        <div className="flex bg-slate-100 p-1 rounded-xl text-[10px] font-bold">
+                            <button onClick={() => setView('dashboard')} className={`px-4 py-2 rounded-lg transition ${view==='dashboard'?'bg-white shadow text-indigo-600':'text-slate-400'}`}>الرئيسية</button>
+                            <button onClick={() => setView('history')} className={`px-4 py-2 rounded-lg transition ${view==='history'?'bg-white shadow text-indigo-600':'text-slate-400'}`}>السجل</button>
+                        </div>
+                    </nav>
+
+                    <div className="p-4">
+                        {view === 'dashboard' ? (
+                            <div className="space-y-4 animate-fade">
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm text-center">
+                                        <p className="text-[10px] font-bold text-slate-400">شخصي</p>
+                                        <p className="text-xl font-black text-indigo-600">${totalP}</p>
+                                    </div>
+                                    <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm text-center">
+                                        <p className="text-[10px] font-bold text-slate-400">عائلي</p>
+                                        <p className="text-xl font-black text-emerald-600">${totalF}</p>
+                                    </div>
+                                </div>
+
+                                {/* زر الكاميرا الجديد */}
+                                <label className="w-full bg-indigo-600 text-white p-8 rounded-[2.5rem] font-black shadow-xl flex flex-col items-center gap-2 cursor-pointer active:scale-95 transition">
+                                    {isScanning ? <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-white"></div> : <i data-lucide="camera" size="32"></i>}
+                                    <span>{isScanning ? "جاري المسح..." : "مسح فاتورة بالكاميرا"}</span>
+                                    <input type="file" accept="image/*" capture="environment" className="hidden" onChange={handleCameraScan} disabled={isScanning} />
+                                </label>
+
+                                <button onClick={() => setView('add')} className="w-full bg-white text-indigo-600 p-6 rounded-[2.5rem] font-black border-2 border-indigo-50 flex items-center justify-center gap-2">
+                                    <i data-lucide="edit-3"></i> إضافة يدوية
+                                </button>
+                            </div>
+                        ) : view === 'history' ? (
+                            <div className="space-y-3 animate-fade">
+                                <div className="flex justify-between items-center px-1">
+                                    <h3 className="font-black text-slate-800">السجل</h3>
+                                    {expenses.length > 0 && <button onClick={() => {if(confirm("مسح الكل؟")) setExpenses([])}} className="text-[9px] font-black text-red-500">مسح السجل</button>}
+                                </div>
+                                {expenses.map(e => (
+                                    <div key={e.id} className="bg-white p-4 rounded-2xl flex justify-between items-center shadow-sm">
+                                        <div className="flex items-center gap-3">
+                                            <div className={`p-2 rounded-xl ${subCategories.find(c=>c.id===e.category)?.color}`}>
+                                                <i data-lucide={subCategories.find(c=>c.id===e.category)?.icon} size="16"></i>
+                                            </div>
+                                            <div><p className="font-black text-sm">{e.title}</p><p className="text-[9px] text-slate-400">{e.type} • {e.date}</p></div>
+                                        </div>
+                                        <p className="font-black text-red-500">-${e.amount}</p>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="bg-white p-6 rounded-[2.5rem] shadow-xl space-y-5 animate-fade border border-white">
+                                <h3 className="font-black text-slate-800 text-center">تدقيق البيانات</h3>
+                                <div className="flex p-1 bg-slate-100 rounded-2xl">
+                                    <button onClick={()=>setFormData({...formData, type:'شخصي'})} className={`flex-1 py-3 rounded-xl font-black text-xs transition ${formData.type==='شخصي'?'bg-white shadow text-indigo-600':'text-slate-400'}`}>شخصي</button>
+                                    <button onClick={()=>setFormData({...formData, type:'عائلي'})} className={`flex-1 py-3 rounded-xl font-black text-xs transition ${formData.type==='عائلي'?'bg-white shadow text-emerald-600':'text-slate-400'}`}>عائلي</button>
+                                </div>
+                                <div className="grid grid-cols-5 gap-2">
+                                    {subCategories.map(cat => (
+                                        <button key={cat.id} onClick={()=>setFormData({...formData, category:cat.id})} className={`flex flex-col items-center gap-1.5 p-2 rounded-xl transition ${formData.category===cat.id ? 'bg-indigo-600 text-white shadow-lg' : 'bg-slate-50 text-slate-400'}`}><i data-lucide={cat.icon} size="14"></i><span className="text-[7px] font-black">{cat.id}</span></button>
+                                    ))}
+                                </div>
+                                <input type="text" placeholder="الوصف" className="w-full p-4 bg-slate-50 rounded-2xl font-bold" value={formData.title} onChange={ev=>setFormData({...formData, title:ev.target.value})} />
+                                <input type="number" placeholder="المبلغ" className="w-full p-4 bg-slate-100 rounded-2xl font-black text-lg text-left" value={formData.amount} onChange={ev=>setFormData({...formData, amount:ev.target.value})} />
+                                <button onClick={handleSave} className="w-full bg-indigo-600 text-white p-5 rounded-2xl font-black shadow-lg flex items-center justify-center gap-2 mt-2"><i data-lucide="save" size="20"></i> ترحيل وحفظ</button>
+                                <button onClick={()=>setView('dashboard')} className="w-full text-slate-400 text-[10px] font-bold">رجوع</button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+  </html>
+  
